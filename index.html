@@ -1,76 +1,220 @@
-#include "ServoMqtt.h"
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kontrol Servo via MQTT</title>
+<script src="https://unpkg.com/mqtt@5.3.5/dist/mqtt.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b2430;--mut:#667085;--bd:#dde2e8;--a1:#0f766e;--ok:#15803d;--bad:#b91c1c;--wait:#b45309}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#171c23;--tx:#e6e9ee;--mut:#98a2b3;--bd:#2a313b;--a1:#2dd4bf;--ok:#4ade80;--bad:#f87171;--wait:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+main{max-width:480px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px}
+h1{font-size:19px;margin:0;font-weight:600}
+h2{font-size:16px;margin:0 0 2px;font-weight:600}
+.chip{flex:none;border:1px solid var(--bd);background:var(--card);color:var(--mut);border-radius:99px;padding:4px 12px;font-size:13px}
+.chip.ok{color:var(--ok);border-color:var(--ok)}.chip.bad{color:var(--bad);border-color:var(--bad)}.chip.wait{color:var(--wait);border-color:var(--wait)}
+.ban{display:flex;flex-direction:column;gap:2px;border:1px solid var(--bd);border-left:7px solid var(--mut);border-radius:12px;background:var(--card);padding:10px 14px;margin-bottom:14px;font-weight:600;font-size:16px}
+.ban small{font-weight:400;font-size:13px;color:var(--mut)}
+.ban.ok{border-left-color:var(--a1)}.ban.off{border-left-color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}
+.sub{color:var(--mut);font-size:13px;margin:0 0 8px}
+svg{display:block;margin:6px auto;width:170px;height:auto}
+.big{text-align:center;font-size:26px;font-weight:600;line-height:1.2}
+.big small{display:block;font-size:13px;font-weight:400;color:var(--mut)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:12px;border-radius:99px;margin:18px 0 6px;outline:none;background:linear-gradient(90deg,var(--a1),var(--bd))}
+input[type=range]:disabled{opacity:.45}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid var(--tx);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid var(--tx);cursor:pointer}
+input[type=text]{width:100%;padding:12px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit;font-size:15px;margin-top:6px}
+input[type=text]:disabled{opacity:.6}
+.err{color:var(--bad);font-size:13px;min-height:18px;margin:6px 0 0}
+.lab{display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}
+.row{display:flex;gap:8px;margin-top:12px}
+button{flex:1;padding:12px 6px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:14px;cursor:pointer}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45}
+button.main{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:600}
+.info{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:12px;font-size:13px;color:var(--mut)}
+.info b{display:block;color:var(--tx);font-size:15px;font-weight:600;word-break:break-all}
+details{font-size:13px;color:var(--mut)}summary{cursor:pointer;margin-bottom:8px}
+.log{font-family:Consolas,monospace;font-size:12px;color:var(--mut);max-height:140px;overflow-y:auto;margin-top:8px}
+.log div{border-bottom:1px dotted var(--bd);padding:2px 0}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Kontrol Servo</h1><button class="chip" id="chip" type="button">Belum terhubung</button></header>
+<div class="ban" id="ban" role="status" aria-live="polite">Belum terhubung<small>Masukkan kunci topik, lalu tekan Hubungkan</small></div>
 
-ServoMqtt::ServoMqtt(uint8_t servoPin, const char* ssid, const char* pass,
-                     const char* host, const char* kunci)
-  : _mqtt(_wifiClient) {
-  _servoPin = servoPin;
-  _ssid = ssid;
-  _pass = pass;
-  _host = host;
-  _topicCmd = String("unhas/") + kunci + "/sudut";
-  _topicStatus = String("unhas/") + kunci + "/status";
-  _terakhirCoba = 0;
+<section class="card">
+<h2>Servo MG90S</h2>
+<p class="sub">Geser untuk mengatur posisi. Nilai 0 sampai 100 dikirim ke MQTT.</p>
+<svg viewBox="0 0 200 120" role="img" aria-label="Penunjuk posisi servo"><path d="M20 105A80 80 0 0 1 180 105" fill="none" stroke="var(--bd)" stroke-width="12" stroke-linecap="round"/><g id="needle" style="transform-origin:100px 105px"><line x1="100" y1="105" x2="100" y2="40" stroke="var(--a1)" stroke-width="5" stroke-linecap="round"/></g><circle cx="100" cy="105" r="8" fill="var(--tx)"/></svg>
+<div class="big"><span id="pct">50</span>%<small id="us">Lebar pulsa 1500 µs</small></div>
+<input type="range" id="slider" min="0" max="100" value="50" aria-label="Posisi servo" disabled>
+<div class="lab"><span>0%</span><span>100%</span></div>
+<div class="row">
+<button type="button" data-v="0" disabled>Min</button>
+<button type="button" data-v="50" disabled>Tengah</button>
+<button type="button" data-v="100" disabled>Maks</button>
+</div>
+</section>
+
+<section class="card">
+<h2>Koneksi broker</h2>
+<label for="kunci" class="sub">Kunci topik (rahasia)</label>
+<input type="text" id="kunci" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="mis. servo-x7k29qpm41" maxlength="60">
+<p class="err" id="err" role="alert"></p>
+<div class="row"><button type="button" class="main" id="btnConn">Hubungkan</button><button type="button" id="btnDisc" disabled>Putus</button></div>
+<div class="info">
+<div>Broker<b>broker.hivemq.com</b></div>
+<div>Topik perintah<b id="tCmd">-</b></div>
+<div>Topik status<b id="tStat">-</b></div>
+</div>
+<details style="margin-top:12px"><summary>Riwayat pesan</summary><div class="log" id="log"></div></details>
+</section>
+</main>
+
+<script>
+const URL_BROKER = "wss://broker.hivemq.com:8884/mqtt";
+let TOPIC_CMD = "", TOPIC_STATUS = "";
+
+const $ = id => document.getElementById(id);
+const map = (x, a, b, c, d) => (x - a) * (d - c) / (b - a) + c;
+const slider = $("slider"), chip = $("chip"), ban = $("ban");
+const presetBtns = [...document.querySelectorAll("button[data-v]")];
+let client = null, lastSend = 0;
+
+function setChip(kondisi, teks) {
+  chip.className = "chip " + kondisi;
+  chip.textContent = teks;
 }
 
-void ServoMqtt::mulai() {
-  _servo.attach(_servoPin, 500, 2500);
-  _servo.write(90);
-  sambungWifi();
-  _mqtt.setServer(_host, 1883);
-  _mqtt.setCallback([this](char* t, byte* p, unsigned int l) {
-    pesanMasuk(t, p, l);
+function setBan(kelas, judul, sub) {
+  ban.className = "ban " + kelas;
+  ban.firstChild.nodeValue = judul;
+  ban.querySelector("small").textContent = sub;
+}
+
+function catat(teks) {
+  const log = $("log");
+  const baris = document.createElement("div");
+  baris.textContent = "[" + new Date().toLocaleTimeString("id-ID") + "] " + teks;
+  log.prepend(baris);
+  while (log.children.length > 30) log.removeChild(log.lastChild);
+}
+
+function aktif(on) {
+  slider.disabled = !on;
+  presetBtns.forEach(b => b.disabled = !on);
+  $("btnConn").disabled = on;
+  $("btnDisc").disabled = !on;
+  $("kunci").disabled = on;
+}
+
+function updateTampilan(p) {
+  $("pct").textContent = p;
+  $("us").textContent = "Lebar pulsa " + Math.round(map(p, 0, 100, 500, 2500)) + " µs · " + Math.round(p * 1.8) + "°";
+  $("needle").style.transform = "rotate(" + (-90 + 180 * p / 100) + "deg)";
+}
+
+function kirim(p) {
+  if (!client || !client.connected) return;
+  client.publish(TOPIC_CMD, String(p));
+  lastSend = Date.now();
+}
+
+function hubungkan() {
+  const kunci = $("kunci").value.trim();
+  if (!/^[A-Za-z0-9_-]{8,60}$/.test(kunci)) {
+    $("err").textContent = "Kunci 8-60 karakter: huruf, angka, - atau _ saja (tanpa spasi).";
+    return;
+  }
+  $("err").textContent = "";
+  TOPIC_CMD = "unhas/" + kunci + "/sudut";
+  TOPIC_STATUS = "unhas/" + kunci + "/status";
+  $("tCmd").textContent = TOPIC_CMD;
+  $("tStat").textContent = TOPIC_STATUS;
+  if (client) client.end(true);
+  setChip("wait", "Menghubungkan...");
+  setBan("", "Menghubungkan...", URL_BROKER);
+  catat("Mencoba ke " + URL_BROKER);
+
+  client = mqtt.connect(URL_BROKER, {
+    clientId: "web-" + Math.random().toString(16).slice(2, 10),
+    reconnectPeriod: 2000,
+    connectTimeout: 5000
+  });
+
+  client.on("connect", () => {
+    setChip("ok", "Terhubung");
+    setBan("ok", "Terhubung ke broker", "Menunggu status dari NodeMCU");
+    aktif(true);
+    client.subscribe(TOPIC_STATUS);
+    catat("Terhubung, berlangganan " + TOPIC_STATUS);
+  });
+
+  client.on("reconnect", () => setChip("wait", "Menyambung ulang..."));
+
+  client.on("close", () => {
+    if (client) {
+      setChip("bad", "Terputus");
+      setBan("off", "Koneksi terputus", "Mencoba menyambung ulang");
+      aktif(false);
+    }
+  });
+
+  client.on("error", err => {
+    setChip("bad", "Error");
+    setBan("off", "Gagal terhubung", err.message);
+    catat("Error: " + err.message);
+  });
+
+  client.on("message", (topic, payload) => {
+    const pesan = payload.toString();
+    setBan("ok", "Status NodeMCU: " + pesan, "Terhubung ke broker");
+    catat(topic + ": " + pesan);
   });
 }
 
-void ServoMqtt::sambungWifi() {
-  Serial.print("Menyambung WiFi");
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(_ssid, _pass);
-  while (WiFi.status() != WL_CONNECTED) {
-    delay(500);
-    Serial.print(".");
-  }
-  Serial.println();
-  Serial.print("WiFi tersambung, IP: ");
-  Serial.println(WiFi.localIP());
+function putus() {
+  if (client) { client.end(true); client = null; }
+  aktif(false);
+  setChip("", "Belum terhubung");
+  setBan("", "Belum terhubung", "Tekan Hubungkan untuk menyambung lagi");
+  catat("Koneksi diputus");
 }
 
-void ServoMqtt::sambungMqtt() {
-  String id = "servo-" + String(ESP.getChipId(), HEX);
-  Serial.print("Menyambung MQTT... ");
-  if (_mqtt.connect(id.c_str())) {
-    Serial.println("berhasil");
-    _mqtt.subscribe(_topicCmd.c_str());
-    _mqtt.publish(_topicStatus.c_str(), "online");
-  } else {
-    Serial.print("gagal, kode: ");
-    Serial.println(_mqtt.state());
-  }
+function setPosisi(p, kirimSekarang) {
+  slider.value = p;
+  updateTampilan(p);
+  if (kirimSekarang) { kirim(p); catat("Kirim " + p + "%"); }
 }
 
-void ServoMqtt::pesanMasuk(char* topic, byte* payload, unsigned int len) {
-  String isi;
-  for (unsigned int i = 0; i < len; i++) isi += (char)payload[i];
+// Saat digeser, kirim dibatasi tiap 150 ms agar broker tidak banjir
+slider.addEventListener("input", () => {
+  const p = Number(slider.value);
+  updateTampilan(p);
+  if (Date.now() - lastSend > 150) kirim(p);
+});
 
-  int persen = constrain(isi.toInt(), 0, 100);   // website kirim 0-100
-  int sudut = map(persen, 0, 100, 0, 180);       // diubah ke 0-180 derajat
-  _servo.write(sudut);
+// Nilai akhir selalu dikirim saat slider dilepas
+slider.addEventListener("change", () => {
+  const p = Number(slider.value);
+  kirim(p);
+  catat("Kirim " + p + "%");
+});
 
-  Serial.print("Persen: ");
-  Serial.print(persen);
-  Serial.print(" -> Sudut: ");
-  Serial.println(sudut);
+presetBtns.forEach(b => b.addEventListener("click", () => setPosisi(Number(b.dataset.v), true)));
+$("btnConn").addEventListener("click", hubungkan);
+$("btnDisc").addEventListener("click", putus);
+$("kunci").addEventListener("keydown", e => { if (e.key === "Enter") hubungkan(); });
 
-  String st = String(persen) + "% (" + String(sudut) + " derajat)";
-  _mqtt.publish(_topicStatus.c_str(), st.c_str());
-}
-
-void ServoMqtt::update() {
-  if (!_mqtt.connected()) {
-    if (millis() - _terakhirCoba > 5000) {
-      _terakhirCoba = millis();
-      sambungMqtt();
-    }
-  }
-  _mqtt.loop();
-}
+updateTampilan(50);
+aktif(false);
+</script>
+</body>
+</html>
