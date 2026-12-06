@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kontrol Servo via MQTT</title>
+<script src="https://unpkg.com/mqtt@5.3.5/dist/mqtt.min.js"></script>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b2430;--mut:#667085;--bd:#dde2e8;--a1:#0f766e;--ok:#15803d;--bad:#b91c1c;--wait:#b45309}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1318;--card:#171c23;--tx:#e6e9ee;--mut:#98a2b3;--bd:#2a313b;--a1:#2dd4bf;--ok:#4ade80;--bad:#f87171;--wait:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+main{max-width:480px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px}
+h1{font-size:19px;margin:0;font-weight:600}
+h2{font-size:16px;margin:0 0 2px;font-weight:600}
+.chip{flex:none;border:1px solid var(--bd);background:var(--card);color:var(--mut);border-radius:99px;padding:4px 12px;font-size:13px;cursor:default}
+.chip.ok{color:var(--ok);border-color:var(--ok)}.chip.bad{color:var(--bad);border-color:var(--bad)}.chip.wait{color:var(--wait);border-color:var(--wait)}
+.ban{display:flex;flex-direction:column;gap:2px;border:1px solid var(--bd);border-left:7px solid var(--mut);border-radius:12px;background:var(--card);padding:10px 14px;margin-bottom:14px;font-weight:600;font-size:16px}
+.ban small{font-weight:400;font-size:13px;color:var(--mut)}
+.ban.ok{border-left-color:var(--a1)}.ban.off{border-left-color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}
+.sub{color:var(--mut);font-size:13px;margin:0 0 8px}
+svg{display:block;margin:6px auto;width:170px;height:auto}
+.big{text-align:center;font-size:26px;font-weight:600;line-height:1.2}
+.big small{display:block;font-size:13px;font-weight:400;color:var(--mut)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:12px;border-radius:99px;margin:18px 0 6px;outline:none;background:linear-gradient(90deg,var(--a1),var(--bd))}
+input[type=range]:disabled{opacity:.45}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid var(--tx);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:3px solid var(--tx);cursor:pointer}
+.lab{display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}
+.row{display:flex;gap:8px;margin-top:12px}
+button{flex:1;padding:12px 6px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:14px;cursor:pointer}
+button:active{transform:scale(.98)}
+button:disabled{opacity:.45}
+button.main{background:var(--tx);color:var(--bg);border-color:var(--tx);font-weight:600}
+.field{display:block;width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit;font-size:15px;margin-top:6px}
+.field:focus{outline:2px solid var(--a1);outline-offset:1px}
+.field:disabled{opacity:.6}
+label{font-size:13px;color:var(--mut)}
+.hint{font-size:12px;color:var(--mut);margin:6px 0 0;min-height:18px}
+.hint.bad{color:var(--bad)}.hint.ok{color:var(--ok)}
+.info{display:grid;grid-template-columns:1fr;gap:6px;margin-top:12px;font-size:13px;color:var(--mut)}
+.info b{display:block;color:var(--tx);font-size:14px;font-weight:600;word-break:break-all}
+details{font-size:13px;color:var(--mut)}summary{cursor:pointer;margin-bottom:8px}
+.log{font-family:Consolas,monospace;font-size:12px;color:var(--mut);max-height:140px;overflow-y:auto;margin-top:8px}
+.log div{border-bottom:1px dotted var(--bd);padding:2px 0}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Kontrol Servo</h1><span class="chip" id="chip">Belum terhubung</span></header>
+<div class="ban" id="ban" role="status" aria-live="polite">Belum terhubung<small>Isi topik rahasia lalu tekan Hubungkan</small></div>
+
+<section class="card">
+<h2>Servo MG90S</h2>
+<p class="sub">Geser untuk mengatur posisi. Nilai 0 sampai 100 dikirim ke MQTT.</p>
+<svg viewBox="0 0 200 120" role="img" aria-label="Penunjuk posisi servo"><path d="M20 105A80 80 0 0 1 180 105" fill="none" stroke="var(--bd)" stroke-width="12" stroke-linecap="round"/><g id="needle" style="transform-origin:100px 105px"><line x1="100" y1="105" x2="100" y2="40" stroke="var(--a1)" stroke-width="5" stroke-linecap="round"/></g><circle cx="100" cy="105" r="8" fill="var(--tx)"/></svg>
+<div class="big"><span id="pct">50</span>%<small id="us">Lebar pulsa 1500 µs</small></div>
+<input type="range" id="slider" min="0" max="100" value="50" aria-label="Posisi servo" disabled>
+<div class="lab"><span>0%</span><span>100%</span></div>
+<div class="row">
+<button type="button" data-v="0" disabled>Min</button>
+<button type="button" data-v="50" disabled>Tengah</button>
+<button type="button" data-v="100" disabled>Maks</button>
+</div>
+</section>
+
+<section class="card">
+<h2>Koneksi broker</h2>
+<p class="sub">Broker publik HiveMQ melalui WebSocket.</p>
+
+<label for="topik">Topik rahasia (sama dengan di NodeMCU)</label>
+<input class="field" id="topik" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="contoh: servo-a1b2c3d4e5f6" maxlength="100">
+<p class="hint" id="hint">Minimal 8 karakter: huruf, angka, - _ atau /</p>
+
+<div class="row">
+<button type="button" id="btnAcak">Acak</button>
+<button type="button" id="btnLihat">Lihat</button>
+</div>
+<div class="row">
+<button type="button" class="main" id="btnConn" disabled>Hubungkan</button>
+<button type="button" id="btnDisc" disabled>Putus</button>
+</div>
+
+<div class="info">
+<div>Broker<b>broker.hivemq.com</b></div>
+<div>Topik perintah<b>[topik]/sudut</b></div>
+<div>Topik status<b>[topik]/status</b></div>
+</div>
+<details style="margin-top:12px"><summary>Riwayat pesan</summary><div class="log" id="log"></div></details>
+</section>
+</main>
+
+<script>
+const URL_BROKER = "wss://broker.hivemq.com:8884/mqtt";
+let TOPIC_CMD = "", TOPIC_STATUS = "";
+
+const $ = id => document.getElementById(id);
+const map = (x, a, b, c, d) => (x - a) * (d - c) / (b - a) + c;
+const slider = $("slider"), chip = $("chip"), ban = $("ban"), topikInput = $("topik"), hint = $("hint");
+const presetBtns = [...document.querySelectorAll("button[data-v]")];
+let client = null, lastSend = 0;
+
+// Topik: huruf, angka, - _ dan / sebagai pemisah. Tanpa wildcard (# +) dan tanpa spasi.
+const bersihkan = v => v.trim().replace(/^\/+|\/+$/g, "");
+const topikValid = v => v.length >= 8 && v.length <= 100 && /^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(v);
+
+function setChip(kondisi, teks) {
+  chip.className = "chip " + kondisi;
+  chip.textContent = teks;
+}
+
+function setBan(kelas, judul, sub) {
+  ban.className = "ban " + kelas;
+  ban.firstChild.nodeValue = judul;
+  ban.querySelector("small").textContent = sub;
+}
+
+function catat(teks) {
+  const log = $("log");
+  const baris = document.createElement("div");
+  baris.textContent = "[" + new Date().toLocaleTimeString("id-ID") + "] " + teks;
+  log.prepend(baris);
+  while (log.children.length > 30) log.removeChild(log.lastChild);
+}
+
+function aktif(on) {
+  slider.disabled = !on;
+  presetBtns.forEach(b => b.disabled = !on);
+  $("btnDisc").disabled = !client;
+  $("btnConn").disabled = !!client || !topikValid(bersihkan(topikInput.value));
+}
+
+function cekTopik() {
+  const v = bersihkan(topikInput.value);
+  if (!v) { hint.className = "hint"; hint.textContent = "Minimal 8 karakter: huruf, angka, - _ atau /"; }
+  else if (!topikValid(v)) { hint.className = "hint bad"; hint.textContent = "Tidak valid: minimal 8 karakter, hanya huruf, angka, - _ dan /"; }
+  else { hint.className = "hint ok"; hint.textContent = "Topik valid"; }
+  if (!client) $("btnConn").disabled = !topikValid(v);
+}
+
+function updateTampilan(p) {
+  $("pct").textContent = p;
+  $("us").textContent = "Lebar pulsa " + Math.round(map(p, 0, 100, 500, 2500)) + " µs · " + Math.round(p * 1.8) + "°";
+  $("needle").style.transform = "rotate(" + (-90 + 180 * p / 100) + "deg)";
+}
+
+function kirim(p) {
+  if (!client || !client.connected) return;
+  client.publish(TOPIC_CMD, String(p));
+  lastSend = Date.now();
+}
+
+function hubungkan() {
+  const dasar = bersihkan(topikInput.value);
+  if (!topikValid(dasar)) { cekTopik(); return; }
+  TOPIC_CMD = dasar + "/sudut";
+  TOPIC_STATUS = dasar + "/status";
+
+  if (client) client.end(true);
+  topikInput.disabled = true;
+  $("btnAcak").disabled = true;
+  setChip("wait", "Menghubungkan...");
+  setBan("", "Menghubungkan...", "broker.hivemq.com");
+  catat("Mencoba ke broker");
+
+  client = mqtt.connect(URL_BROKER, {
+    clientId: "web-" + Math.random().toString(16).slice(2, 10),
+    reconnectPeriod: 2000,
+    connectTimeout: 5000
+  });
+  aktif(false);
+
+  client.on("connect", () => {
+    setChip("ok", "Terhubung");
+    setBan("ok", "Terhubung ke broker", "Menunggu status dari NodeMCU");
+    aktif(true);
+    client.subscribe(TOPIC_STATUS);
+    catat("Terhubung, berlangganan topik status");
+  });
+
+  client.on("reconnect", () => setChip("wait", "Menyambung ulang..."));
+
+  client.on("close", () => {
+    if (client) {
+      setChip("bad", "Terputus");
+      setBan("off", "Koneksi terputus", "Mencoba menyambung ulang");
+      aktif(false);
+    }
+  });
+
+  client.on("error", err => {
+    setChip("bad", "Error");
+    setBan("off", "Gagal terhubung", err.message);
+    catat("Error: " + err.message);
+  });
+
+  client.on("message", (topic, payload) => {
+    const pesan = payload.toString();
+    setBan("ok", "Status NodeMCU: " + pesan, "Terhubung ke broker");
+    catat("Status: " + pesan);
+  });
+}
+
+function putus() {
+  if (client) { client.end(true); client = null; }
+  topikInput.disabled = false;
+  $("btnAcak").disabled = false;
+  aktif(false);
+  cekTopik();
+  setChip("", "Belum terhubung");
+  setBan("", "Belum terhubung", "Tekan Hubungkan untuk menyambung lagi");
+  catat("Koneksi diputus");
+}
+
+function acak() {
+  const b = new Uint8Array(8);
+  crypto.getRandomValues(b);
+  topikInput.value = "servo-" + [...b].map(x => x.toString(16).padStart(2, "0")).join("");
+  topikInput.type = "text";
+  $("btnLihat").textContent = "Sembunyikan";
+  cekTopik();
+}
+
+function setPosisi(p, kirimSekarang) {
+  slider.value = p;
+  updateTampilan(p);
+  if (kirimSekarang) { kirim(p); catat("Kirim " + p + "%"); }
+}
+
+// Saat digeser, kirim dibatasi tiap 150 ms agar broker tidak banjir
+slider.addEventListener("input", () => {
+  const p = Number(slider.value);
+  updateTampilan(p);
+  if (Date.now() - lastSend > 150) kirim(p);
+});
+
+// Nilai akhir selalu dikirim saat slider dilepas
+slider.addEventListener("change", () => {
+  const p = Number(slider.value);
+  kirim(p);
+  catat("Kirim " + p + "%");
+});
+
+presetBtns.forEach(b => b.addEventListener("click", () => setPosisi(Number(b.dataset.v), true)));
+$("btnConn").addEventListener("click", hubungkan);
+$("btnDisc").addEventListener("click", putus);
+$("btnAcak").addEventListener("click", acak);
+$("btnLihat").addEventListener("click", () => {
+  const tampil = topikInput.type === "password";
+  topikInput.type = tampil ? "text" : "password";
+  $("btnLihat").textContent = tampil ? "Sembunyikan" : "Lihat";
+});
+topikInput.addEventListener("input", cekTopik);
+topikInput.addEventListener("keydown", e => { if (e.key === "Enter" && !$("btnConn").disabled) hubungkan(); });
+
+updateTampilan(50);
+aktif(false);
+cekTopik();
+// Tidak ada koneksi otomatis: pengguna harus mengisi topik lalu menekan Hubungkan.
+</script>
+</body>
+</html>
